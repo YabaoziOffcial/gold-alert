@@ -599,18 +599,18 @@ def build_watch_message(fund, res, events, now, quote, phase_label="盘中暂触
 
 
 def build_holiday_report(today, last_closes):
-    lines = ["ETF 日报｜%s｜今日休市" % today, "今日休市，不重复发送旧行情警报。"]
+    date_short = today[5:] if len(today) >= 10 else today
+    lines = ["ETF 日报｜%s｜今日休市" % date_short]
     if last_closes:
         parts = []
         for code in ("159221", "513530", "561580"):
             d = last_closes.get(code)
             if d:
                 parts.append("%s %s" % (code, fmt_price(d.get("close"))))
-        lines.append("上次收盘 %s：%s" % (last_closes.get("_date", ""), "｜".join(parts) or "缺失"))
+        lines.append("上次收盘 %s：%s" % (str(last_closes.get("_date", ""))[5:], "｜".join(parts) or "缺失"))
     else:
         lines.append("上次收盘：缺失")
-    lines.append("最新公告：待核实（未接入公告源）")
-    lines.append("下次交易日：下一工作日（以交易所日历为准）")
+    lines.append("公告待核实｜下次交易日：下一工作日（以交易所日历为准）")
     return "\n".join(lines)
 
 
@@ -622,99 +622,89 @@ def monthly_day_flag(kline_dates, today):
     return bool(month_days) and month_days[0] == today
 
 
+SHORT_LABEL = ["深跌", "加大", "加投", "正常", "减半", "观察1档", "观察2档", "观察3档"]
+SHORT_NAMES = {"单日跌幅": "单日跌", "20日回撤": "回撤", "均线偏离": "D偏离", "单日涨幅": "单日涨"}
+
+
 def build_daily_report(today, results, active_risks, resolved, cfg, monthly, now, data_notes):
+    date_short = today[5:] if len(today) >= 10 else today
     highest = "今日无新增警报"
     if any(x.get("level") == "red" for x in active_risks):
         highest = "红色风险"
     elif any(x.get("level") == "orange" for x in active_risks):
         highest = "橙色预警"
     lines = ["ETF 日报｜%s｜%s" % (today, highest)]
-    changed = []
+    summary = []
     for code in ("159221", "513530", "561580"):
         r = results.get(code) or {}
-        if r.get("ok"):
-            if r.get("band_changed"):
-                changed.append("%s 落档至 %s" % (code, r.get("label")))
-        else:
-            changed.append("%s 数据缺失" % code)
-    summary = "；".join(changed) if changed else "三只 ETF 指标已更新，无换档。"
-    if monthly:
-        summary += "今日为月度复核日。"
+        if r.get("ok") and r.get("band_changed"):
+            summary.append("%s 换档 %s" % (code, SHORT_LABEL[r["band"]]))
+    for item in active_risks:
+        summary.append("%s %s(%s)" % (item["code"], SHORT_NAMES.get(item["name"], item["name"]),
+                                      "红" if item["level"] == "red" else "橙"))
     if resolved:
-        summary += "已恢复：" + "、".join("%s %s" % (c, EVENT_NAMES.get(k, k)) for c, k, _ in resolved) + "。"
-    lines.append(summary)
+        summary.append("恢复 %d 项" % len(resolved))
+    if monthly:
+        summary.append("月度复核日")
+    if summary:
+        lines.append("；".join(summary))
     for code in ("159221", "513530", "561580"):
         r = results.get(code) or {}
-        fund = FUND_BY_CODE[code]
         if not r.get("ok"):
-            lines.append("%s｜数据缺失｜%s" % (code, r.get("reason", "数据不足")))
+            lines.append("%s 数据缺失" % code)
             continue
         mult = r["multiplier"]
-        mult_txt = ("%.2f" % mult if mult > 0 else "0") + " 倍·" + r.get("label", "")
-        lines.append("%s｜%s｜均线 %s｜%s｜%s｜下档 %s / 上档 %s" % (
-            code, fmt_price(r["price"]), fmt_price(r["M"]), fmt_pct(r["D"]),
-            mult_txt, fmt_price(r["down"]), fmt_price(r["up"])))
-    # 止盈核对
-    sp_lines = []
+        mult_txt = ("%.1f" % mult) if mult else "0"
+        lines.append("%s %s %s %s倍·%s｜下%s 上%s" % (
+            code, fmt_price(r["price"]), fmt_pct(r["D"]), mult_txt, SHORT_LABEL[r["band"]],
+            fmt_price(r["down"]), fmt_price(r["up"])))
+    # 止盈核对（压缩为一行）
+    sp_new = []
+    sp_has_avail = False
+    sp_any_tier = False
     for code in ("159221", "513530", "561580"):
         r = results.get(code) or {}
-        fcfg = (cfg.get("funds") or {}).get(code) or {}
         if not r.get("ok"):
             continue
+        fcfg = (cfg.get("funds") or {}).get(code) or {}
         sp = r.get("sp") or stop_profit_status(r["price"], r["M"], r["D"],
                                 _num(fcfg.get("avg_buy_price")), _num(fcfg.get("dividends_per_share")))
         if not sp.get("available"):
-            sp_lines.append("%s %s" % (code, sp.get("reason", "缺少成本")))
-        elif sp.get("tiers"):
-            new_tiers = r.get("sp_new")
-            if new_tiers is None:
-                new_tiers = sp["tiers"]
+            continue
+        sp_has_avail = True
+        if sp.get("tiers"):
+            sp_any_tier = True
+            new_tiers = r.get("sp_new") if r.get("sp_new") is not None else sp["tiers"]
             if new_tiers:
-                sp_lines.append("%s 满足第%s档止盈条件（含息收益 %.2f%%，首次提醒）" % (
-                    code, "、".join(str(t) for t in new_tiers), sp["return_pct"]))
-            else:
-                sp_lines.append("%s 价格仍达第%s档（本轮已提醒，不重复）" % (
-                    code, "、".join(str(t) for t in sp["tiers"])))
-        elif r.get("band", 3) >= 5:
-            sp_lines.append("%s 价格已达观察档但成本/收益不满足（含息收益 %.2f%%）" % (
-                code, sp.get("return_pct", 0.0)))
-    lines.append("止盈核对｜" + ("；".join(dict.fromkeys(sp_lines)) if sp_lines else "暂不满足或缺少成本"))
-    # 风险与分红
-    risk_txt = []
-    for item in active_risks:
-        risk_txt.append("%s %s(%s)" % (item["code"], item["name"], "红" if item["level"] == "red" else "橙"))
-    risk_txt.append("折溢价/分红/估值分位/筹码成本：缺失（数据源未接入，待核实）")
-    if data_notes:
-        risk_txt.extend(data_notes)
-    lines.append("风险与分红｜" + ("；".join(risk_txt) if risk_txt else "无未解除风险"))
-    # 月度复核
+                sp_new.append("%s 第%s档" % (code, "、".join(str(t) for t in new_tiers)))
+    if sp_any_tier:
+        lines.append("止盈 " + ("；".join(sp_new) if sp_new else "已提醒过"))
+    elif sp_has_avail:
+        lines.append("止盈 未达标")
+    else:
+        lines.append("止盈 未配成本")
+    lines.append("折溢价/估值/分红/筹码 缺失")
     if monthly:
         parts = []
         for code in ("159221", "513530", "561580"):
             r = results.get(code) or {}
             if not r.get("ok"):
-                parts.append("%s 数据缺失" % code)
+                parts.append("%s 缺失" % code)
                 continue
             f = (cfg.get("funds") or {}).get(code) or {}
             base = _num(f.get("monthly_base_cny"))
             reserve = _num(f.get("extra_reserve_cny"))
             if r.get("red_state"):
-                parts.append("%s 红色状态，仅理论档位 %s 倍，不给执行金额" % (code, "%.2f" % r["multiplier"]))
+                parts.append("%s 红色·仅理论%.1f倍" % (code, r["multiplier"]))
             elif base is None:
-                parts.append("%s %s 倍（基础金额未配置）" % (code, "%.2f" % r["multiplier"]))
+                parts.append("%s %.1f倍" % (code, r["multiplier"]))
             else:
                 amount = base * r["multiplier"]
-                if reserve is not None:
-                    amount = min(amount, base + reserve)
-                else:
-                    amount = min(amount, base)
-                parts.append("%s 参考 %s 元（%s 倍）" % (code, "%.2f" % amount, "%.2f" % r["multiplier"]))
-        lines.append("月度复核｜" + "；".join(parts))
-    else:
-        lines.append("月度复核｜今日非复核日")
-    lines.append("依据｜东方财富行情 %s 收盘（备用：腾讯行情）｜估值/分红/持仓资料缺失或未配置" % today)
+                amount = min(amount, base + reserve) if reserve is not None else min(amount, base)
+                parts.append("%s %.2f元" % (code, amount))
+        lines.append("月度复核 " + "；".join(parts))
+    lines.append("数据 东财%s收盘" % date_short)
     return "\n".join(lines)
-
 
 # --------------------------------------------------------------------------- #
 # 主流程
@@ -1030,7 +1020,7 @@ def run_selftest():
                    "label": "暂停新增，观察第一档", "down": 1.315, "up": 1.365, "drawdown": -1.0},
     }
     rep = build_daily_report("2026-12-30", results, [], [], {"funds": {}}, False, None, [])
-    check("513530｜数据缺失" in rep and "159221｜1.125" in rep and "561580｜1.335" in rep,
+    check("513530 数据缺失" in rep and "159221 1.125" in rep and "561580 1.335" in rep,
           "单只缺失不阻塞其余两只（缺失项不填零）")
 
     # 7) 盘中条件/事件/消息
@@ -1065,11 +1055,11 @@ def run_selftest():
                "561580": {"ok": False, "reason": "数据缺失"}}
     cfg_m = {"funds": {"159221": {"monthly_base_cny": 1000, "extra_reserve_cny": None}}}
     rep_m = build_daily_report("2026-12-01", res_ok, [], [], cfg_m, True, None, [])
-    check("月度复核｜159221 参考 0.00 元" in rep_m, "月度复核日给出参考金额（暂停档为 0）")
+    check("月度复核" in rep_m and "159221 0.00元" in rep_m, "月度复核日给出参考金额（暂停档为 0）")
     res_red2 = dict(res_ok)
     res_red2["159221"] = dict(res_ok["159221"], red_state=True, multiplier=2.0, label="深跌，先检查风险")
     rep_m2 = build_daily_report("2026-12-01", res_red2, [], [], cfg_m, True, None, [])
-    check("红色状态，仅理论档位 2.00 倍，不给执行金额" in rep_m2, "红色状态不给执行金额")
+    check("159221 红色·仅理论2.0倍" in rep_m2, "红色状态不给执行金额")
     # 9) 身份核验
     check(verify_identity(FUND_BY_CODE["159221"], {"name": "现金流ETF嘉实"}, {"name": "现金流ETF嘉实"}) is None,
           "159221 身份核验通过")
