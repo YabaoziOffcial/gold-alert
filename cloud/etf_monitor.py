@@ -623,6 +623,27 @@ def monthly_day_flag(kline_dates, today):
     return bool(month_days) and month_days[0] == today
 
 
+TITLE_SHORT = {"159221": "现金流", "513530": "港股通", "561580": "央企"}
+
+
+def build_daily_title(today, results, active_risks):
+    """横幅标题尽量带上三只的最新状态（系统横幅只显示标题+一两行正文）。"""
+    head = "✅"
+    if any(x.get("level") == "red" for x in active_risks):
+        head = "🔴"
+    elif any(x.get("level") == "orange" for x in active_risks):
+        head = "🟠"
+    parts = []
+    for code in ("159221", "513530", "561580"):
+        r = results.get(code) or {}
+        name = TITLE_SHORT.get(code, code)
+        if r.get("ok"):
+            parts.append("%s %s" % (name, fmt_pct(r.get("D"))))
+        else:
+            parts.append("%s 缺失" % name)
+    return "ETF日报 %s %s %s" % (today[5:], head, "｜".join(parts))
+
+
 SHORT_LABEL = ["深跌", "加大", "加投", "正常", "减半", "观察1档", "观察2档", "观察3档"]
 SHORT_NAMES = {"单日跌幅": "单日跌", "20日回撤": "回撤", "均线偏离": "D偏离", "单日涨幅": "单日涨"}
 # 消息里用中文简称代替数字代码
@@ -792,7 +813,7 @@ def run_online(mode, config):
         if mode == "daily":
             last_closes["_date"] = last_date or "未知"
             msg = build_holiday_report(today, last_closes)
-            title = "ETF 日报｜%s｜今日休市" % today
+            title = "🏖 ETF 日报｜%s｜今日休市" % today
             publish(server, topic, title, msg, base_priority, ["etf"], dry)
             if state.get("last_daily_date") != today:
                 state["last_daily_date"] = today
@@ -922,8 +943,8 @@ def run_online(mode, config):
                 active_risks.append({"code": code, "name": EVENT_NAMES.get(key, key), "level": lv.get("level")})
             resolved_today.extend((code, x["key"], x["date"]) for x in fs.pop("resolved", []) if x.get("date") == today)
         msg = build_daily_report(today, results, active_risks, resolved_today, config, monthly, now, data_notes)
-        title = "ETF 日报｜%s" % today
-        publish(server, topic, title, msg, base_priority, ["bar_chart"], dry)
+        title = build_daily_title(today, results, active_risks)
+        publish(server, topic, title, msg, max(base_priority, 4), ["bar_chart"], dry)
         state["last_daily_date"] = today
         for code, r in results.items():
             if r.get("ok") and r.get("sp_new"):
