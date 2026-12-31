@@ -753,6 +753,10 @@ def run_online(mode, config):
     server = (os.environ.get("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
     base_priority = int(os.environ.get("NTFY_PRIORITY") or 3)
     state = load_state()
+    # 每个自然日只发一份日报（同一日重复触发直接跳过；ETF_FORCE=1 可手动重发）
+    if mode == "daily" and state.get("last_daily_date") == today and os.environ.get("ETF_FORCE") != "1":
+        print("今日日报已发送（%s），跳过重复发送" % today)
+        return 0
     if os.environ.get("ETF_RESET_ROUND"):
         codes = [c.strip() for c in os.environ["ETF_RESET_ROUND"].split(",") if c.strip()]
         sp = state.setdefault("stop_profit", {})

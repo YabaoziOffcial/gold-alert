@@ -18,6 +18,10 @@ on:
         description: '重置止盈提醒轮次：all 或逗号分隔代码（可留空）'
         required: false
         default: ''
+      force:
+        description: '1=同一天已发过日报也重发'
+        required: false
+        default: '0'
 
 permissions:
   contents: read
@@ -52,4 +56,5 @@ jobs:
           ETF_MODE: ${{ github.event.inputs.mode || 'daily' }}
           ETF_DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
           ETF_RESET_ROUND: ${{ github.event.inputs.reset_round || '' }}
+          ETF_FORCE: ${{ github.event.inputs.force || '0' }}
         run: python cloud/etf_monitor.py
