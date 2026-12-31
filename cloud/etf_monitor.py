@@ -569,7 +569,8 @@ def apply_events(fund_state, conds, today, phase, is_baseline):
 # --------------------------------------------------------------------------- #
 def build_watch_message(fund, res, events, now, quote, phase_label="盘中暂触"):
     top = "红色" if any(e["level"] == "red" for e in events) else "橙色"
-    lines = ["【%s｜%s】%s｜%s" % (top, phase_label, SHORT_ETF.get(fund["code"], fund["short"]),
+    icon = "🔴" if top == "红色" else "🟠"
+    lines = ["%s【%s｜%s】%s｜%s" % (icon, top, phase_label, SHORT_ETF.get(fund["code"], fund["short"]),
                                     now.strftime("%Y-%m-%d %H:%M"))]
     for e in events:
         key = e["key"]
@@ -600,17 +601,17 @@ def build_watch_message(fund, res, events, now, quote, phase_label="盘中暂触
 
 def build_holiday_report(today, last_closes):
     date_short = today[5:] if len(today) >= 10 else today
-    lines = ["ETF 日报｜%s｜今日休市" % date_short]
+    lines = ["🏖 ETF 日报｜%s｜今日休市" % date_short]
     if last_closes:
         parts = []
         for code in ("159221", "513530", "561580"):
             d = last_closes.get(code)
             if d:
                 parts.append("%s %s" % (SHORT_ETF.get(code, code), fmt_price(d.get("close"))))
-        lines.append("上次收盘 %s：%s" % (str(last_closes.get("_date", ""))[5:], "｜".join(parts) or "缺失"))
+        lines.append("📌 上次收盘 %s：%s" % (str(last_closes.get("_date", ""))[5:], "｜".join(parts) or "缺失"))
     else:
-        lines.append("上次收盘：缺失")
-    lines.append("公告待核实｜下次交易日：下一工作日（以交易所日历为准）")
+        lines.append("📌 上次收盘：缺失")
+    lines.append("📌 公告待核实｜下次交易日：下一工作日（以交易所日历为准）")
     return "\n".join(lines)
 
 
@@ -626,16 +627,21 @@ SHORT_LABEL = ["深跌", "加大", "加投", "正常", "减半", "观察1档", "
 SHORT_NAMES = {"单日跌幅": "单日跌", "20日回撤": "回撤", "均线偏离": "D偏离", "单日涨幅": "单日涨"}
 # 消息里用中文简称代替数字代码
 SHORT_ETF = {"159221": "现金流ETF", "513530": "港股通红利ETF", "561580": "央企红利ETF"}
+# 档位状态 icon（🔴风险 🟠预警 🟢正常 🟡减半）
+BAND_ICON = ["🔴", "🟠", "🟢", "🟢", "🟡", "🟠", "🟠", "🔴"]
 
 
 def build_daily_report(today, results, active_risks, resolved, cfg, monthly, now, data_notes):
     date_short = today[5:] if len(today) >= 10 else today
     highest = "今日无新增警报"
+    head_icon = "✅"
     if any(x.get("level") == "red" for x in active_risks):
         highest = "红色风险"
+        head_icon = "🔴"
     elif any(x.get("level") == "orange" for x in active_risks):
         highest = "橙色预警"
-    lines = ["ETF 日报｜%s｜%s" % (today, highest)]
+        head_icon = "🟠"
+    lines = ["%s ETF 日报｜%s｜%s" % (head_icon, today, highest)]
     summary = []
     for code in ("159221", "513530", "561580"):
         r = results.get(code) or {}
@@ -650,17 +656,17 @@ def build_daily_report(today, results, active_risks, resolved, cfg, monthly, now
     if monthly:
         summary.append("月度复核日")
     if summary:
-        lines.append("；".join(summary))
+        lines.append("⚠️ " + "；".join(summary))
     for code in ("159221", "513530", "561580"):
         r = results.get(code) or {}
         if not r.get("ok"):
-            lines.append("%s 数据缺失" % SHORT_ETF.get(code, code))
+            lines.append("⚪ %s 数据缺失" % SHORT_ETF.get(code, code))
             continue
         mult = r["multiplier"]
         mult_txt = ("%.1f" % mult) if mult else "0"
-        lines.append("%s %s %s %s倍·%s｜下%s 上%s" % (
-            SHORT_ETF.get(code, code), fmt_price(r["price"]), fmt_pct(r["D"]), mult_txt, SHORT_LABEL[r["band"]],
-            fmt_price(r["down"]), fmt_price(r["up"])))
+        lines.append("%s %s %s %s %s倍·%s｜下%s 上%s" % (
+            BAND_ICON[r["band"]], SHORT_ETF.get(code, code), fmt_price(r["price"]), fmt_pct(r["D"]), mult_txt,
+            SHORT_LABEL[r["band"]], fmt_price(r["down"]), fmt_price(r["up"])))
     # 止盈核对（压缩为一行）
     sp_new = []
     sp_has_avail = False
@@ -681,12 +687,12 @@ def build_daily_report(today, results, active_risks, resolved, cfg, monthly, now
             if new_tiers:
                 sp_new.append("%s 第%s档" % (SHORT_ETF.get(code, code), "、".join(str(t) for t in new_tiers)))
     if sp_any_tier:
-        lines.append("止盈 " + ("；".join(sp_new) if sp_new else "已提醒过"))
+        lines.append("💰 止盈 " + ("；".join(sp_new) if sp_new else "已提醒过"))
     elif sp_has_avail:
-        lines.append("止盈 未达标")
+        lines.append("⚪ 止盈 未达标")
     else:
-        lines.append("止盈 未配成本")
-    lines.append("折溢价/估值/分红/筹码 缺失")
+        lines.append("⚪ 止盈 未配成本")
+    lines.append("⚪ 折溢价/估值/分红/筹码 缺失")
     if monthly:
         parts = []
         for code in ("159221", "513530", "561580"):
@@ -705,8 +711,8 @@ def build_daily_report(today, results, active_risks, resolved, cfg, monthly, now
                 amount = base * r["multiplier"]
                 amount = min(amount, base + reserve) if reserve is not None else min(amount, base)
                 parts.append("%s %.2f元" % (SHORT_ETF.get(code, code), amount))
-        lines.append("月度复核 " + "；".join(parts))
-    lines.append("数据 东财%s收盘" % date_short)
+        lines.append("📅 月度复核 " + "；".join(parts))
+    lines.append("📊 数据 东财%s收盘" % date_short)
     return "\n".join(lines)
 
 # --------------------------------------------------------------------------- #
