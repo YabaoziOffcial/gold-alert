@@ -53,6 +53,7 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER || 'https://ntfy.sh' }}
+          NTFY_PRIORITY: '4'
           ETF_MODE: ${{ github.event.inputs.mode || 'daily' }}
           ETF_DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
           ETF_RESET_ROUND: ${{ github.event.inputs.reset_round || '' }}
