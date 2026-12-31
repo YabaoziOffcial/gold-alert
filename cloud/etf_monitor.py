@@ -644,6 +644,20 @@ def build_daily_title(today, results, active_risks):
     return "ETF日报 %s %s %s" % (today[5:], head, "｜".join(parts))
 
 
+def build_daily_summary(today, results, active_risks):
+    """第一条（横幅）用的标题和一句话正文；完整日报作为第二条静默通知。"""
+    title = build_daily_title(today, results, active_risks)
+    def _names(level):
+        return "、".join(SHORT_ETF.get(x["code"], x["code"]) for x in active_risks if x.get("level") == level)
+    if any(x.get("level") == "red" for x in active_risks):
+        state_txt = "红色风险：" + _names("red")
+    elif any(x.get("level") == "orange" for x in active_risks):
+        state_txt = "橙色预警：" + _names("orange")
+    else:
+        state_txt = "无新增警报"
+    return title, "%s｜完整日报见下一条 👇" % state_txt
+
+
 SHORT_LABEL = ["深跌", "加大", "加投", "正常", "减半", "观察1档", "观察2档", "观察3档"]
 SHORT_NAMES = {"单日跌幅": "单日跌", "20日回撤": "回撤", "均线偏离": "D偏离", "单日涨幅": "单日涨"}
 # 消息里用中文简称代替数字代码
@@ -943,8 +957,11 @@ def run_online(mode, config):
                 active_risks.append({"code": code, "name": EVENT_NAMES.get(key, key), "level": lv.get("level")})
             resolved_today.extend((code, x["key"], x["date"]) for x in fs.pop("resolved", []) if x.get("date") == today)
         msg = build_daily_report(today, results, active_risks, resolved_today, config, monthly, now, data_notes)
-        title = build_daily_title(today, results, active_risks)
-        publish(server, topic, title, msg, max(base_priority, 4), ["bar_chart"], dry)
+        sum_title, sum_body = build_daily_summary(today, results, active_risks)
+        # 第一条：摘要（高优先级，弹横幅）
+        publish(server, topic, sum_title, sum_body, max(base_priority, 4), ["bar_chart"], dry)
+        # 第二条：完整日报（最低优先级，静默通知）
+        publish(server, topic, "📄 ETF 日报｜%s｜详情" % today, msg, 1, ["page_facing_up"], dry)
         state["last_daily_date"] = today
         for code, r in results.items():
             if r.get("ok") and r.get("sp_new"):
