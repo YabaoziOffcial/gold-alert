@@ -626,36 +626,18 @@ def monthly_day_flag(kline_dates, today):
 TITLE_SHORT = {"159221": "现金流", "513530": "港股通", "561580": "央企"}
 
 
-def build_daily_title(today, results, active_risks):
-    """横幅标题尽量带上三只的最新状态（系统横幅只显示标题+一两行正文）。"""
-    head = "✅"
-    if any(x.get("level") == "red" for x in active_risks):
-        head = "🔴"
-    elif any(x.get("level") == "orange" for x in active_risks):
-        head = "🟠"
+def build_daily_summary(today, results, active_risks):
+    """第一条（横幅）：标题只有日期，正文一行三只状态（图标是状态占位）；完整日报见第二条。"""
+    title = "ETF日报 %s" % today[5:]
     parts = []
     for code in ("159221", "513530", "561580"):
         r = results.get(code) or {}
         name = TITLE_SHORT.get(code, code)
         if r.get("ok"):
-            parts.append("%s %s" % (name, fmt_pct(r.get("D"))))
+            parts.append("%s %s %s" % (BAND_ICON[r["band"]], name, fmt_pct(r.get("D"))))
         else:
-            parts.append("%s 缺失" % name)
-    return "ETF日报 %s %s %s" % (today[5:], head, "｜".join(parts))
-
-
-def build_daily_summary(today, results, active_risks):
-    """第一条（横幅）用的标题和一句话正文；完整日报作为第二条静默通知。"""
-    title = build_daily_title(today, results, active_risks)
-    def _names(level):
-        return "、".join(SHORT_ETF.get(x["code"], x["code"]) for x in active_risks if x.get("level") == level)
-    if any(x.get("level") == "red" for x in active_risks):
-        state_txt = "红色风险：" + _names("red")
-    elif any(x.get("level") == "orange" for x in active_risks):
-        state_txt = "橙色预警：" + _names("orange")
-    else:
-        state_txt = "无新增警报"
-    return title, "%s｜完整日报见下一条 👇" % state_txt
+            parts.append("⚪ %s 缺失" % name)
+    return title, "｜".join(parts)
 
 
 SHORT_LABEL = ["深跌", "加大", "加投", "正常", "减半", "观察1档", "观察2档", "观察3档"]
