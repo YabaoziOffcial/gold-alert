@@ -1,0 +1,55 @@
+name: etf-watch
+
+on:
+  schedule:
+    # 周一至周五 10:17、11:17、13:17、14:17（北京时间）
+    - cron: '17 2,3,5,6 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '运行模式：watch / daily / test'
+        required: false
+        default: 'watch'
+      dry_run:
+        description: '1=只输出预览，不推送、不保存状态'
+        required: false
+        default: '0'
+      reset_round:
+        description: '重置止盈提醒轮次：all 或逗号分隔代码（可留空）'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: etf-monitor
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 恢复 ETF 状态
+        uses: actions/cache@v4
+        with:
+          path: state_etf
+          key: etf-state-${{ github.run_id }}
+          restore-keys: |
+            etf-state-
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: ETF 盘中巡检
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER || 'https://ntfy.sh' }}
+          ETF_MODE: ${{ github.event.inputs.mode || 'watch' }}
+          ETF_DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
+          ETF_RESET_ROUND: ${{ github.event.inputs.reset_round || '' }}
+        run: python cloud/etf_monitor.py

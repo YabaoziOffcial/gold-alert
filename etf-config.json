@@ -1,0 +1,28 @@
+{
+  "timezone": "Asia/Shanghai",
+  "monthly_review": "first_mainland_trading_day",
+  "notify_target": null,
+  "funds": {
+    "159221": {
+      "monthly_base_cny": null,
+      "extra_reserve_cny": null,
+      "shares": null,
+      "avg_buy_price": null,
+      "dividends_per_share": null
+    },
+    "513530": {
+      "monthly_base_cny": null,
+      "extra_reserve_cny": null,
+      "shares": null,
+      "avg_buy_price": null,
+      "dividends_per_share": null
+    },
+    "561580": {
+      "monthly_base_cny": null,
+      "extra_reserve_cny": null,
+      "shares": null,
+      "avg_buy_price": null,
+      "dividends_per_share": null
+    }
+  }
+}
