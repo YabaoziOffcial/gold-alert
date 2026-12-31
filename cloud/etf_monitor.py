@@ -51,12 +51,25 @@ FUNDS = [
         "name": "华泰柏瑞央企红利ETF", "short": "央企红利ETF华泰柏瑞",
         "manager": "华泰柏瑞", "index": "中证中央企业红利 000825", "kind": "dividend",
     },
+    {
+        "code": "159562", "secid": "0.159562", "symbol": "sz159562",
+        "name": "华夏中证沪深港黄金产业股票ETF", "short": "黄金股ETF华夏",
+        "manager": "华夏基金", "index": "中证沪深港黄金产业股票指数", "kind": "equity",
+    },
+    {
+        "code": "159707", "secid": "0.159707", "symbol": "sz159707",
+        "name": "华宝中证800地产ETF", "short": "地产ETF华宝",
+        "manager": "华宝基金", "index": "中证800地产指数", "kind": "equity",
+    },
 ]
 FUND_BY_CODE = {f["code"]: f for f in FUNDS}
+FUND_CODES = tuple(f["code"] for f in FUNDS)
 NAME_KEYWORDS = {
     "159221": ["现金流", "嘉实"],
     "513530": ["港股通", "红利", "华泰柏瑞"],
     "561580": ["央企", "红利", "华泰柏瑞"],
+    "159562": ["黄金股", "华夏"],
+    "159707": ["地产", "华宝"],
 }
 
 # 档位表：下标 0..7
@@ -168,7 +181,7 @@ def fmt_price(x):
 def fetch_quotes_em():
     url = ("https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2"
            "&fields=f2,f3,f4,f12,f13,f14,f15,f16,f17,f18,f124"
-           "&secids=0.159221,1.513530,1.561580")
+           "&secids=" + ",".join(f["secid"] for f in FUNDS))
     data = json.loads(http_get(url).decode("utf-8"))
     out = {}
     for d in (data.get("data") or {}).get("diff") or []:
@@ -189,7 +202,7 @@ def fetch_quotes_em():
 
 
 def fetch_quotes_tencent():
-    raw = http_get("https://qt.gtimg.cn/q=sz159221,sh513530,sh561580").decode("gbk", "ignore")
+    raw = http_get("https://qt.gtimg.cn/q=" + ",".join(f["symbol"] for f in FUNDS)).decode("gbk", "ignore")
     out = {}
     for line in raw.strip().split(";"):
         line = line.strip()
@@ -604,7 +617,7 @@ def build_holiday_report(today, last_closes):
     lines = ["🏖 ETF 日报｜%s｜今日休市" % date_short]
     if last_closes:
         parts = []
-        for code in ("159221", "513530", "561580"):
+        for code in FUND_CODES:
             d = last_closes.get(code)
             if d:
                 parts.append("%s %s" % (SHORT_ETF.get(code, code), fmt_price(d.get("close"))))
@@ -623,14 +636,14 @@ def monthly_day_flag(kline_dates, today):
     return bool(month_days) and month_days[0] == today
 
 
-TITLE_SHORT = {"159221": "现金流", "513530": "港股通", "561580": "央企"}
+TITLE_SHORT = {"159221": "现金流", "513530": "港股通", "561580": "央企", "159562": "黄金股", "159707": "地产"}
 
 
 def build_daily_summary(today, results, active_risks):
     """第一条（横幅）：标题只有日期，正文一行三只状态（图标是状态占位）；完整日报见第二条。"""
     title = "ETF日报 %s" % today[5:]
     parts = []
-    for code in ("159221", "513530", "561580"):
+    for code in FUND_CODES:
         r = results.get(code) or {}
         name = TITLE_SHORT.get(code, code)
         if r.get("ok"):
@@ -643,7 +656,7 @@ def build_daily_summary(today, results, active_risks):
 SHORT_LABEL = ["深跌", "加大", "加投", "正常", "减半", "观察1档", "观察2档", "观察3档"]
 SHORT_NAMES = {"单日跌幅": "单日跌", "20日回撤": "回撤", "均线偏离": "D偏离", "单日涨幅": "单日涨"}
 # 消息里用中文简称代替数字代码
-SHORT_ETF = {"159221": "现金流ETF", "513530": "港股通红利ETF", "561580": "央企红利ETF"}
+SHORT_ETF = {"159221": "现金流ETF", "513530": "港股通红利ETF", "561580": "央企红利ETF", "159562": "黄金股", "159707": "地产"}
 # 档位状态 icon（🔴风险 🟠预警 🟢正常 🟡减半）
 BAND_ICON = ["🔴", "🟠", "🟢", "🟢", "🟡", "🟠", "🟠", "🔴"]
 
@@ -660,7 +673,7 @@ def build_daily_report(today, results, active_risks, resolved, cfg, monthly, now
         head_icon = "🟠"
     lines = ["%s ETF 日报｜%s｜%s" % (head_icon, today, highest)]
     summary = []
-    for code in ("159221", "513530", "561580"):
+    for code in FUND_CODES:
         r = results.get(code) or {}
         if r.get("ok") and r.get("band_changed"):
             summary.append("%s 换档 %s" % (SHORT_ETF.get(code, code), SHORT_LABEL[r["band"]]))
@@ -674,7 +687,7 @@ def build_daily_report(today, results, active_risks, resolved, cfg, monthly, now
         summary.append("月度复核日")
     if summary:
         lines.append("⚠️ " + "；".join(summary))
-    for code in ("159221", "513530", "561580"):
+    for code in FUND_CODES:
         r = results.get(code) or {}
         if not r.get("ok"):
             lines.append("⚪ %s 数据缺失" % SHORT_ETF.get(code, code))
@@ -688,7 +701,7 @@ def build_daily_report(today, results, active_risks, resolved, cfg, monthly, now
     sp_new = []
     sp_has_avail = False
     sp_any_tier = False
-    for code in ("159221", "513530", "561580"):
+    for code in FUND_CODES:
         r = results.get(code) or {}
         if not r.get("ok"):
             continue
@@ -712,7 +725,7 @@ def build_daily_report(today, results, active_risks, resolved, cfg, monthly, now
     lines.append("⚪ 折溢价/估值/分红/筹码 缺失")
     if monthly:
         parts = []
-        for code in ("159221", "513530", "561580"):
+        for code in FUND_CODES:
             r = results.get(code) or {}
             if not r.get("ok"):
                 parts.append("%s 缺失" % SHORT_ETF.get(code, code))
@@ -826,8 +839,13 @@ def run_online(mode, config):
     events_to_push = []
     fresh_state = not state.get("initialized")
     state.setdefault("funds", {})
-    monthly = False if mode == "watch" else monthly_day_flag(
-        [r["date"] for r in (data.get("159221", {}).get("kline") or {}).get("rows", [])], today)
+    sample_dates = []
+    for _f in FUNDS:
+        _rows = ((data.get(_f["code"]) or {}).get("kline") or {}).get("rows") or []
+        if _rows:
+            sample_dates = [r["date"] for r in _rows]
+            break
+    monthly = False if mode == "watch" else monthly_day_flag(sample_dates, today)
 
     # 先确定每个基金的数据口径
     for fund in FUNDS:
